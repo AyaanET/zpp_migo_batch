@@ -578,7 +578,7 @@ oLocalModel.setProperty("/selection/salesOrderProductType", oData.ProductType ||
 
         // Check batch ProductType ONLY when SO item ProductType is ZFGF, ZFGP, or FERT
         if (bCheckProductType && (oFoundBatch.ProductType || "").trim() !== sSoItemProductType) {
-            aProductTypeMismatch.push(sScannedBatch + " (" + (oFoundBatch.ProductType || "N/A") + ")");
+            aProductTypeMismatch.push(sScannedBatch);
             return;
         }
 
@@ -619,7 +619,7 @@ oLocalModel.setProperty("/selection/salesOrderProductType", oData.ProductType ||
         sMessage += "\nBatches Not Found or have 0 Quantity: " + aNotFound.join(", ") + ".";
     }
     if (aProductTypeMismatch.length > 0) {
-        sMessage += "\nBatches do not match the sales order Item  " + aProductTypeMismatch.join(", ") + ".";
+        sMessage += "\nBatches do not match the sales order Item:  " + aProductTypeMismatch.join(", ") + ".";
     }
     if (aDuplicates.length > 0) {
         sMessage += "\nBatches Already Added: " + aDuplicates.join(", ") + ".";
