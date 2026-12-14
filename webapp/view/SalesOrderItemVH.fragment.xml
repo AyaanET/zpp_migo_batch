@@ -15,6 +15,7 @@
                 <Text id="_IDGenText5" text="{SalesOrder}" />
                 <Text id="_IDGenText19"  text="{Material}" />
                 <Text id="_IDGenText20" text="{ProductDescription}" />
+                <Text id="_IDGenText29" text="{ProductType}" />
             </cells>
         </ColumnListItem>
         
@@ -30,6 +31,9 @@
             </Column>
             <Column id="_IDGenColumn11" >
                 <header><Text id="_IDGenText21" text="Product Description" /></header>
+            </Column>
+            <Column id="_IDGenColumn13"  >
+                <header><Text id="_IDGenText24"  text="Product Type" /></header>
             </Column>
         </columns>
         

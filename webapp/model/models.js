@@ -35,6 +35,7 @@ function (JSONModel, Device) {
                     yieldQty: "",
                     material: "",             // <-- ADD THIS
                     materialDescription: "",
+                    salesOrderProductType: "",
                 },
 
                 // 2. Background Data (Loaded from ZI_GET_BATCHES)

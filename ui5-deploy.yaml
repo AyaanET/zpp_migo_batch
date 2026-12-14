@@ -19,7 +19,7 @@ builder:
         app:
           name: ZPP_MIGO_BATCH
           package: ZPP_MIGO_BATCHING
-          transport: EGFK901709
+          transport: EGFK905455
         exclude:
           - /test/
           - /localService/

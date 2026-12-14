@@ -224,21 +224,17 @@ sap.ui.define([
         },
 
         onItemVHConfirm: function (oEvent) {
-            var oSelectedItem = oEvent.getParameter("selectedItem");
-            if (oSelectedItem) {
-                // var sSalesOrderItem = oSelectedItem.getCells()[0].getText();
-                // this.getView().byId("inputSalesOrderItem").setValue(sSalesOrderItem);
+    var oSelectedItem = oEvent.getParameter("selectedItem");
+    if (oSelectedItem) {
+        var oData = oSelectedItem.getBindingContext().getObject();
+        var oLocalModel = this.getView().getModel("local");
 
-                var oData = oSelectedItem.getBindingContext().getObject();
-
-                var oLocalModel = this.getView().getModel("local");
-
-                // Populate fields from the Item row
-                oLocalModel.setProperty("/selection/salesOrderItem", oData.SalesOrderItem);
-                oLocalModel.setProperty("/selection/material", oData.Material);
-                oLocalModel.setProperty("/selection/materialDescription", oData.ProductDescription);
-            }
-        },
+        oLocalModel.setProperty("/selection/salesOrderItem", oData.SalesOrderItem);
+        oLocalModel.setProperty("/selection/material", oData.Material);
+        oLocalModel.setProperty("/selection/materialDescription", oData.ProductDescription);
+        oLocalModel.setProperty("/selection/salesOrderProductType", oData.ProductType || "");
+    }
+},
 
         // ==========================================
         // MANUAL ITEM INPUT CHANGE HANDLER
@@ -258,7 +254,8 @@ sap.ui.define([
             // 1. Safe cleanup if the user clears the entry field manually
             if (!sItemValue) {
                 oLocalModel.setProperty("/selection/material", "");
-                oLocalModel.setProperty("/selection/materialDescription", "");
+oLocalModel.setProperty("/selection/materialDescription", "");
+oLocalModel.setProperty("/selection/salesOrderProductType", "");
                 return;
             }
 
@@ -290,7 +287,8 @@ sap.ui.define([
                 if (oData) {
                     // Populate data properties safely upon successful return assignment
                     oLocalModel.setProperty("/selection/material", oData.Material);
-                    oLocalModel.setProperty("/selection/materialDescription", oData.ProductDescription);
+oLocalModel.setProperty("/selection/materialDescription", oData.ProductDescription);
+oLocalModel.setProperty("/selection/salesOrderProductType", oData.ProductType || "");
                 }
             }).catch(function (oError) {
                 oView.setBusy(false);
@@ -298,6 +296,7 @@ sap.ui.define([
                 // Clear out dependent tracking definitions when entries can't map to a DB profile
                 oLocalModel.setProperty("/selection/material", "");
                 oLocalModel.setProperty("/selection/materialDescription", "");
+                oLocalModel.setProperty("/selection/salesOrderProductType", "");
 
                 console.error("Direct fetch failed: ", oError);
                 sap.m.MessageToast.show("Invalid item specified for this Sales Order.");
@@ -488,7 +487,7 @@ sap.ui.define([
             ];
 
             var mParameters = {
-                "$select": "Batch,Plant,StorageLocation,Material,ProductDescription,QTY,MaterialBaseUnit"
+                "$select": "Batch,Plant,StorageLocation,Material,ProductType,ProductDescription,QTY,MaterialBaseUnit"
             };
 
             var oListBinding = oModel.bindList("/ZI_GET_BATCHES", null, null, aFilters, mParameters);
@@ -533,107 +532,108 @@ sap.ui.define([
         // SCAN VALIDATION & APPEND LOGIC (MULTI-BATCH)
         // ==========================================
         onAddBatch: function (oEvent) {
-            var oView = this.getView();
-            var oInput = oView.byId("batchInput");
+    var oView = this.getView();
+    var oInput = oView.byId("batchInput");
 
-            var sInputValue = oInput.getValue().trim();
-            var oLocalModel = oView.getModel("local");
+    var sInputValue = oInput.getValue().trim();
+    var oLocalModel = oView.getModel("local");
 
-            // Helper function to keep focus on the scanner input
-            var retainFocus = function () {
-                setTimeout(function () {
-                    oInput.focus();
-                }, 100);
-            };
+    var retainFocus = function () {
+        setTimeout(function () {
+            oInput.focus();
+        }, 100);
+    };
 
-            if (!sInputValue) {
-                sap.m.MessageToast.show("Please enter or scan a batch.");
-                retainFocus();
-                return;
-            }
+    if (!sInputValue) {
+        sap.m.MessageToast.show("Please enter or scan a batch.");
+        retainFocus();
+        return;
+    }
 
-            var aAllBatches = oLocalModel.getProperty("/allBatches") || [];
-            var aScanned = oLocalModel.getProperty("/scannedBatches") || [];
+    var aRestrictedTypes = ["ZFGF", "ZFGP", "FERT"];
+    var sSoItemProductType = (oLocalModel.getProperty("/selection/salesOrderProductType") || "").trim();
+    var bCheckProductType = aRestrictedTypes.indexOf(sSoItemProductType) !== -1;
 
-            // 1. Split the input string by any whitespace (handles spaces, tabs, and newlines!)
-            var aInputBatches = sInputValue.split(/\s+/);
+    var aAllBatches = oLocalModel.getProperty("/allBatches") || [];
+    var aScanned = oLocalModel.getProperty("/scannedBatches") || [];
 
-            // 2. Track what happens during the loop
-            var iAddedCount = 0;
-            var aNotFound = [];
-            var aDuplicates = [];
+    var aInputBatches = sInputValue.split(/\s+/);
 
-            // 3. Loop through every batch the user provided
-            aInputBatches.forEach(function (sScannedBatch) {
-                if (!sScannedBatch) { return; } // Skip empty strings caused by extra spaces
+    var iAddedCount = 0;
+    var aNotFound = [];
+    var aDuplicates = [];
+    var aProductTypeMismatch = [];
 
-                // Find the batch in the background cache
-                var oFoundBatch = aAllBatches.find(function (b) {
-                    return b.Batch === sScannedBatch;
-                });
+    aInputBatches.forEach(function (sScannedBatch) {
+        if (!sScannedBatch) { return; }
 
-                if (!oFoundBatch) {
-                    aNotFound.push(sScannedBatch);
-                    return; // Skip to the next batch
-                }
+        var oFoundBatch = aAllBatches.find(function (b) {
+            return b.Batch === sScannedBatch;
+        });
 
-                // Check if it's already in the table
-                var bAlreadyScanned = aScanned.some(function (b) {
-                    return b.batch === sScannedBatch;
-                });
+        if (!oFoundBatch) {
+            aNotFound.push(sScannedBatch);
+            return;
+        }
 
-                if (bAlreadyScanned) {
-                    aDuplicates.push(sScannedBatch);
-                    return; // Skip to the next batch
-                }
+        // Check batch ProductType ONLY when SO item ProductType is ZFGF, ZFGP, or FERT
+        if (bCheckProductType && (oFoundBatch.ProductType || "").trim() !== sSoItemProductType) {
+            aProductTypeMismatch.push(sScannedBatch + " (" + (oFoundBatch.ProductType || "N/A") + ")");
+            return;
+        }
 
-                // If found and not a duplicate, add it to our array
-                aScanned.push({
-                    batch: oFoundBatch.Batch,
-                    material: oFoundBatch.Material,
-                    description: oFoundBatch.ProductDescription,
-                    qty: oFoundBatch.QTY,
-                    uom: oFoundBatch.MaterialBaseUnit
-                });
+        var bAlreadyScanned = aScanned.some(function (b) {
+            return b.batch === sScannedBatch;
+        });
 
-                iAddedCount++;
-            });
+        if (bAlreadyScanned) {
+            aDuplicates.push(sScannedBatch);
+            return;
+        }
 
-            // 4. If we successfully added at least one batch, update the UI
-            if (iAddedCount > 0) {
-                oLocalModel.setProperty("/scannedBatches", aScanned);
+        aScanned.push({
+            batch: oFoundBatch.Batch,
+            material: oFoundBatch.Material,
+            description: oFoundBatch.ProductDescription,
+            productType: oFoundBatch.ProductType,
+            qty: oFoundBatch.QTY,
+            uom: oFoundBatch.MaterialBaseUnit
+        });
 
-                // Recalculate the yield quantity
-                if (this._calculateTotalYield) {
-                    this._calculateTotalYield();
-                }
-            }
+        iAddedCount++;
+    });
 
-            // 5. Build a dynamic feedback message for the user
-            var sMessage = "";
-            if (iAddedCount > 0) {
-                sMessage += "Added " + iAddedCount + " batches. ";
-            }
-            if (aNotFound.length > 0) {
-                sMessage += "\nBatches Not Found or have 0 Quantity: " + aNotFound.join(", ") + ".";
-            }
-            if (aDuplicates.length > 0) {
-                sMessage += "\nBatches Already Added: " + aDuplicates.join(", ") + ".";
-            }
+    if (iAddedCount > 0) {
+        oLocalModel.setProperty("/scannedBatches", aScanned);
 
-            // 6. Show the result
-            if (aNotFound.length > 0 || aDuplicates.length > 0) {
-                // If there were any errors, use a Warning popup so they don't miss it
-                sap.m.MessageBox.warning(sMessage.trim());
-            } else {
-                // If everything was perfect, just show a quick toast
-                sap.m.MessageToast.show(sMessage.trim());
-            }
+        if (this._calculateTotalYield) {
+            this._calculateTotalYield();
+        }
+    }
 
-            // 7. Clear the input and lock the cursor back in place
-            oInput.setValue("");
-            retainFocus();
-        },
+    var sMessage = "";
+    if (iAddedCount > 0) {
+        sMessage += "Added " + iAddedCount + " batch(es). ";
+    }
+    if (aNotFound.length > 0) {
+        sMessage += "\nBatches Not Found or have 0 Quantity: " + aNotFound.join(", ") + ".";
+    }
+    if (aProductTypeMismatch.length > 0) {
+        sMessage += "\nBatches do not match the sales order Item  " + aProductTypeMismatch.join(", ") + ".";
+    }
+    if (aDuplicates.length > 0) {
+        sMessage += "\nBatches Already Added: " + aDuplicates.join(", ") + ".";
+    }
+
+    if (aNotFound.length > 0 || aProductTypeMismatch.length > 0 || aDuplicates.length > 0) {
+        sap.m.MessageBox.warning(sMessage.trim());
+    } else {
+        sap.m.MessageToast.show(sMessage.trim());
+    }
+
+    oInput.setValue("");
+    retainFocus();
+},
 
         // ==========================================
         // DELETE SELECTED BATCHES
