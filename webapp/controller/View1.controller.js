@@ -550,9 +550,16 @@ oLocalModel.setProperty("/selection/salesOrderProductType", oData.ProductType ||
         return;
     }
 
-    var aRestrictedTypes = ["ZFGF", "ZFGP", "FERT"];
-    var sSoItemProductType = (oLocalModel.getProperty("/selection/salesOrderProductType") || "").trim();
-    var bCheckProductType = aRestrictedTypes.indexOf(sSoItemProductType) !== -1;
+    var aRestrictedBatchTypes = ["ZFGF", "ZFGP", "FERT"];
+
+    // Header Sales Order / Item / Material values
+    var sHeaderSO = (oView.byId("inputSalesOrder").getValue() || "").trim();
+    var sHeaderSOItem = (oView.byId("inputSalesOrderItem").getValue() || "").trim();
+    var sHeaderMaterial = (oLocalModel.getProperty("/selection/material") || "").trim();
+
+    // Pad to ABAP lengths (10 for SalesOrder, 6 for SalesOrderItem) for reliable comparison
+    var sPaddedHeaderSO = sHeaderSO ? sHeaderSO.padStart(10, "0") : "";
+    var sPaddedHeaderSOItem = sHeaderSOItem ? sHeaderSOItem.padStart(6, "0") : "";
 
     var aAllBatches = oLocalModel.getProperty("/allBatches") || [];
     var aScanned = oLocalModel.getProperty("/scannedBatches") || [];
@@ -562,11 +569,12 @@ oLocalModel.setProperty("/selection/salesOrderProductType", oData.ProductType ||
     var iAddedCount = 0;
     var aNotFound = [];
     var aDuplicates = [];
-    var aProductTypeMismatch = [];
+    var aHeaderMismatch = [];
 
     aInputBatches.forEach(function (sScannedBatch) {
         if (!sScannedBatch) { return; }
 
+        // 1. Find batch in background cache
         var oFoundBatch = aAllBatches.find(function (b) {
             return b.Batch === sScannedBatch;
         });
@@ -576,12 +584,36 @@ oLocalModel.setProperty("/selection/salesOrderProductType", oData.ProductType ||
             return;
         }
 
-        // Check batch ProductType ONLY when SO item ProductType is ZFGF, ZFGP, or FERT
-        if (bCheckProductType && (oFoundBatch.ProductType || "").trim() !== sSoItemProductType) {
-            aProductTypeMismatch.push(sScannedBatch);
-            return;
+        // 2. Check INPUT BATCH's ProductType
+        var sBatchProductType = (oFoundBatch.ProductType || "").trim();
+        var bRequiresHeaderCheck = aRestrictedBatchTypes.indexOf(sBatchProductType) !== -1;
+
+        if (bRequiresHeaderCheck) {
+            // Header Sales Order & Item must be provided when batch is ZFGF / ZFGP / FERT
+            if (!sPaddedHeaderSO || !sPaddedHeaderSOItem) {
+                aHeaderMismatch.push(sScannedBatch + " (Header SO/Item required for " + sBatchProductType + ")");
+                return;
+            }
+
+            // Compare against header SO Item (Material match and/or SDDocument/SDDocumentItem match)
+            var sBatchSO = (oFoundBatch.SDDocument || "").trim().padStart(10, "0");
+            var sBatchSOItem = (oFoundBatch.SDDocumentItem || "").trim().padStart(6, "0");
+            var sBatchMaterial = (oFoundBatch.Material || "").trim();
+
+            // NOTE: Because ZI_GET_BATCHES filters InventorySpecialStockType = '',
+            // SDDocument/SDDocumentItem on unrestricted stock is typically blank unless
+            // matched via the SO Item's Material. Check Material (and SO/Item if populated):
+            var bMaterialMatches = !sHeaderMaterial || sBatchMaterial === sHeaderMaterial;
+            var bSdDocMatches = !oFoundBatch.SDDocument ||
+                (sBatchSO === sPaddedHeaderSO && sBatchSOItem === sPaddedHeaderSOItem);
+
+            if (!bMaterialMatches || !bSdDocMatches) {
+                aHeaderMismatch.push(sScannedBatch);
+                return;
+            }
         }
 
+        // 3. Check duplicate in already scanned table
         var bAlreadyScanned = aScanned.some(function (b) {
             return b.batch === sScannedBatch;
         });
@@ -591,6 +623,7 @@ oLocalModel.setProperty("/selection/salesOrderProductType", oData.ProductType ||
             return;
         }
 
+        // 4. Add valid batch
         aScanned.push({
             batch: oFoundBatch.Batch,
             material: oFoundBatch.Material,
@@ -618,14 +651,14 @@ oLocalModel.setProperty("/selection/salesOrderProductType", oData.ProductType ||
     if (aNotFound.length > 0) {
         sMessage += "\nBatches Not Found or have 0 Quantity: " + aNotFound.join(", ") + ".";
     }
-    if (aProductTypeMismatch.length > 0) {
-        sMessage += "\nBatches do not match the sales order Item:  " + aProductTypeMismatch.join(", ") + ".";
+    if (aHeaderMismatch.length > 0) {
+        sMessage += "\nBatches do not match Header SO Item: " + aHeaderMismatch.join(", ") + ".";
     }
     if (aDuplicates.length > 0) {
         sMessage += "\nBatches Already Added: " + aDuplicates.join(", ") + ".";
     }
 
-    if (aNotFound.length > 0 || aProductTypeMismatch.length > 0 || aDuplicates.length > 0) {
+    if (aNotFound.length > 0 || aHeaderMismatch.length > 0 || aDuplicates.length > 0) {
         sap.m.MessageBox.warning(sMessage.trim());
     } else {
         sap.m.MessageToast.show(sMessage.trim());
